@@ -25,7 +25,7 @@ func (u *localUser) WebAuthnName() string {
 }
 
 func (u *localUser) WebAuthnDisplayName() string {
-	return "Stapler Squad Owner"
+	return "Claude Squad Owner"
 }
 
 func (u *localUser) WebAuthnCredentials() []webauthn.Credential {

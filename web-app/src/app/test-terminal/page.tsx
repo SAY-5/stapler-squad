@@ -3,8 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { StateApplicator } from '@/lib/terminal/StateApplicator';
-import { TerminalState, TerminalStateSchema, TerminalLine, TerminalLineSchema, TerminalDimensions, TerminalDimensionsSchema } from '@/gen/session/v1/events_pb';
-import { create } from "@bufbuild/protobuf";
+import { TerminalState, TerminalLine, TerminalDimensions } from '@/gen/session/v1/events_pb';
 
 // Dynamically import xterm to avoid SSR issues
 type TerminalType = import('@xterm/xterm').Terminal;
@@ -108,16 +107,16 @@ export default function TestTerminalPage() {
       }
 
       lines.push(
-        create(TerminalLineSchema, {
+        new TerminalLine({
           content: new TextEncoder().encode(content),
         })
       );
     }
 
-    return create(TerminalStateSchema, {
+    return new TerminalState({
       sequence: BigInt(sequence),
       lines,
-      dimensions: create(TerminalDimensionsSchema, {
+      dimensions: new TerminalDimensions({
         cols: 80,
         rows: 24,
       }),

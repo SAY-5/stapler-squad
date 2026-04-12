@@ -144,7 +144,7 @@
   background: transparent;
   border: 1px solid var(--border-color);
   border-radius: 6px;
-  color: var(--primary);
+  color: var(--accent-color);
   font-size: 13px;
   cursor: pointer;
   transition: all 0.2s;
@@ -152,9 +152,9 @@
 }
 
 .viewMoreButton:hover {
-  background: var(--primary);
+  background: var(--accent-color);
   color: white;
-  border-color: var(--primary);
+  border-color: var(--accent-color);
 }
 
 /* Responsive Design */

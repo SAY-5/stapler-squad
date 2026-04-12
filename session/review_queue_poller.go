@@ -348,7 +348,7 @@ func (rqp *ReviewQueuePoller) checkSession(inst *Instance) {
 	isNewPrompt := inst.detectAndTrackPrompt(content, statusInfo)
 
 	// STEP 3: Check if user responded to current prompt
-	userRespondedToPrompt := inst.UserRespondedAfterPrompt()
+	userRespondedToPrompt := inst.ReviewState.UserRespondedAfterPrompt()
 
 	// STEP 4: Check if session is actively processing after user response
 	isProcessing := false
@@ -357,7 +357,7 @@ func (rqp *ReviewQueuePoller) checkSession(inst *Instance) {
 	}
 
 	// STEP 5: Check grace period for temporary removal
-	inGracePeriod := inst.IsInProcessingGracePeriod()
+	inGracePeriod := inst.ReviewState.IsInProcessingGracePeriod()
 
 	// DECISION LOGIC:
 
@@ -563,7 +563,7 @@ func (rqp *ReviewQueuePoller) checkSession(inst *Instance) {
 		// sessions getContent() always calls Preview(), so no extra subprocess needed.
 		if content != "" {
 			// Detect status from terminal content using the shared status detector
-			detectedStatus, statusContext := rqp.statusDetector.DetectWithContext([]byte(content))
+			detectedStatus, statusContext := rqp.statusDetector.DetectWithContextForProgram([]byte(content), inst.Program)
 			log.DebugLog.Printf("[ReviewQueue] Session '%s': Detected status=%s from terminal content",
 				inst.Title, detectedStatus.String())
 
@@ -679,7 +679,7 @@ func (rqp *ReviewQueuePoller) checkSession(inst *Instance) {
 
 	// Check if user has acknowledged this session after it became stale
 	// If acknowledged after last output, don't re-flag as stale
-	alreadyAcknowledged := inst.IsAcknowledgedAfterOutput()
+	alreadyAcknowledged := inst.ReviewState.IsAcknowledgedAfterOutput()
 
 	if timeSinceOutput > rqp.config.StalenessThreshold {
 		if alreadyAcknowledged {
@@ -721,7 +721,7 @@ func (rqp *ReviewQueuePoller) checkSession(inst *Instance) {
 	if !shouldAdd || priority == PriorityLow || !statusInfo.IsControllerActive {
 		// Check if user dismissed this session.
 		// Sessions are snoozed when LastAcknowledged is newer than LastMeaningfulOutput.
-		if inst.IsAcknowledgedAfterOutput() {
+		if inst.ReviewState.IsAcknowledgedAfterOutput() {
 			log.DebugLog.Printf("[ReviewQueue] Session '%s': User acknowledged (snoozed until new output), removing from queue", inst.Title)
 			rqp.queue.Remove(inst.Title)
 			return

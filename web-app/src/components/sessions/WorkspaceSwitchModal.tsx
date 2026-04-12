@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
-import { createClient } from "@connectrpc/connect";
+import { createPromiseClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { SessionService } from "@/gen/session/v1/session_pb";
+import { SessionService } from "@/gen/session/v1/session_connect";
 import {
   AvailableWorkspaceTargets,
   BookmarkTarget,
@@ -83,14 +83,13 @@ export function WorkspaceSwitchModal({
   );
   const [isSwitching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const [switchSuccess, setSwitchSuccess] = useState(false);
 
   const modalRef = useRef<HTMLDivElement>(null);
   useFocusTrap(modalRef, true);
 
   const client = useMemo(
     () =>
-      createClient(
+      createPromiseClient(
         SessionService,
         createConnectTransport({ baseUrl })
       ),
@@ -193,12 +192,9 @@ export function WorkspaceSwitchModal({
         return;
       }
 
-      // Show success message briefly before closing
-      setSwitchSuccess(true);
-      setTimeout(() => {
-        onSwitched?.();
-        onClose();
-      }, 1500);
+      // Success!
+      onSwitched?.();
+      onClose();
     } catch (err) {
       setSwitchError(err instanceof Error ? err.message : "Failed to switch workspace");
       console.error("Error switching workspace:", err);
@@ -207,11 +203,15 @@ export function WorkspaceSwitchModal({
     }
   };
 
-  // Handle escape key via React synthetic event on the overlay instead of raw DOM listener
-  const handleOverlayKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      onClose();
-    }
+  // Handle escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
   const renderContent = () => {
@@ -444,15 +444,8 @@ export function WorkspaceSwitchModal({
           </div>
         )}
 
-        {/* Switch success */}
-        {switchSuccess && (
-          <div className={styles.successBanner}>
-            <span>✓ Workspace switched — conversation context preserved.</span>
-          </div>
-        )}
-
         {/* Switch error */}
-        {!switchSuccess && switchError && (
+        {switchError && (
           <div className={styles.error}>
             <span className={styles.errorIcon}>❌</span>
             <span className={styles.errorMessage}>{switchError}</span>
@@ -463,7 +456,7 @@ export function WorkspaceSwitchModal({
   };
 
   return (
-    <div className={styles.modalOverlay} onClick={onClose} onKeyDown={handleOverlayKeyDown}>
+    <div className={styles.modalOverlay} onClick={onClose}>
       <div
         className={styles.modal}
         onClick={(e) => e.stopPropagation()}

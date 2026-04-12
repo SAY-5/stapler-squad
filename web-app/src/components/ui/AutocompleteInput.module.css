@@ -31,7 +31,7 @@
 .container input:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-  background: var(--surface-muted);
+  background: var(--gray-100, #f3f4f6);
 }
 
 .suggestions {
@@ -62,13 +62,13 @@
 
 .suggestion:hover,
 .suggestion.highlighted {
-  background: var(--surface-muted);
+  background: var(--gray-100, #f3f4f6);
 }
 
 @media (prefers-color-scheme: dark) {
   .suggestion:hover,
   .suggestion.highlighted {
-    background: var(--text-primary);
+    background: var(--gray-800, #1f2937);
   }
 }
 
@@ -82,7 +82,7 @@
   border: 1px solid var(--border-color, #d1d5db);
   border-radius: 6px;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-  color: var(--text-secondary);
+  color: var(--gray-600, #4b5563);
   font-size: 0.875rem;
   text-align: center;
   z-index: 1000;
@@ -94,15 +94,15 @@
 }
 
 .suggestions::-webkit-scrollbar-track {
-  background: var(--surface-muted);
+  background: var(--gray-100, #f3f4f6);
   border-radius: 4px;
 }
 
 .suggestions::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  background: var(--gray-400, #9ca3af);
   border-radius: 4px;
 }
 
 .suggestions::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
+  background: var(--gray-500, #6b7280);
 }

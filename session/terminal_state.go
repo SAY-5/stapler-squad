@@ -49,15 +49,8 @@ type TerminalState struct {
 	CursorCol     int
 	CursorVisible bool
 
-	// Saved cursor state
-	SavedCursorRow int
-	SavedCursorCol int
-
 	// Current text style for new characters
 	CurrentStyle CellStyle
-
-	// Tab stops (column index -> is set)
-	TabStops map[int]bool
 
 	// State version for delta tracking
 	Version uint64
@@ -66,22 +59,14 @@ type TerminalState struct {
 // NewTerminalState creates a new terminal state with given dimensions
 func NewTerminalState(rows, cols int) *TerminalState {
 	state := &TerminalState{
-		Rows:           rows,
-		Cols:           cols,
-		Grid:           make([][]Cell, rows),
-		CursorRow:      0,
-		CursorCol:      0,
-		CursorVisible:  true,
-		SavedCursorRow: 0,
-		SavedCursorCol: 0,
-		CurrentStyle:   DefaultStyle(),
-		TabStops:       make(map[int]bool),
-		Version:        0,
-	}
-
-	// Initialize default tab stops (every 8 columns)
-	for i := 8; i < cols; i += 8 {
-		state.TabStops[i] = true
+		Rows:          rows,
+		Cols:          cols,
+		Grid:          make([][]Cell, rows),
+		CursorRow:     0,
+		CursorCol:     0,
+		CursorVisible: true,
+		CurrentStyle:  DefaultStyle(),
+		Version:       0,
 	}
 
 	// Initialize grid with empty cells
@@ -170,16 +155,9 @@ func (ts *TerminalState) ProcessOutput(data []byte) error {
 			if ts.CursorCol > 0 {
 				ts.CursorCol--
 			}
-		case '\t': // Tab (advance to next tab stop)
-			found := false
-			for i := ts.CursorCol + 1; i < ts.Cols; i++ {
-				if ts.TabStops[i] {
-					ts.CursorCol = i
-					found = true
-					break
-				}
-			}
-			if !found {
+		case '\t': // Tab (advance to next tab stop, typically 8 columns)
+			ts.CursorCol = ((ts.CursorCol / 8) + 1) * 8
+			if ts.CursorCol >= ts.Cols {
 				ts.CursorCol = ts.Cols - 1
 			}
 		default:
@@ -301,14 +279,6 @@ func (ts *TerminalState) handleCSI(params string, command string) {
 		if params == "?25" {
 			ts.CursorVisible = false
 		}
-	case "g": // Clear tab stops
-		n := parseIntParam(params, 0)
-		switch n {
-		case 0: // Clear tab stop at current column
-			delete(ts.TabStops, ts.CursorCol)
-		case 3: // Clear all tab stops
-			ts.TabStops = make(map[int]bool)
-		}
 	}
 }
 
@@ -316,24 +286,9 @@ func (ts *TerminalState) handleCSI(params string, command string) {
 func (ts *TerminalState) handleSimpleEscape(command string) {
 	switch command {
 	case "7": // Save cursor position
-		ts.SavedCursorRow = ts.CursorRow
-		ts.SavedCursorCol = ts.CursorCol
+		// TODO: Implement cursor save if needed
 	case "8": // Restore cursor position
-		ts.CursorRow = ts.SavedCursorRow
-		ts.CursorCol = ts.SavedCursorCol
-		// Clamp to valid range in case of resize
-		if ts.CursorRow >= ts.Rows {
-			ts.CursorRow = ts.Rows - 1
-		}
-		if ts.CursorCol >= ts.Cols {
-			ts.CursorCol = ts.Cols - 1
-		}
-		if ts.CursorRow < 0 {
-			ts.CursorRow = 0
-		}
-		if ts.CursorCol < 0 {
-			ts.CursorCol = 0
-		}
+		// TODO: Implement cursor restore if needed
 	case "D": // Line feed
 		ts.CursorRow++
 		if ts.CursorRow >= ts.Rows {
@@ -348,7 +303,7 @@ func (ts *TerminalState) handleSimpleEscape(command string) {
 			ts.CursorRow = ts.Rows - 1
 		}
 	case "H": // Set tab stop
-		ts.TabStops[ts.CursorCol] = true
+		// TODO: Implement tab stops if needed
 	case "M": // Reverse line feed
 		ts.CursorRow--
 		if ts.CursorRow < 0 {
@@ -574,17 +529,6 @@ func (ts *TerminalState) Resize(rows, cols int) {
 		}
 	}
 
-	// Add default tab stops for new columns if terminal grew
-	if cols > ts.Cols {
-		startCol := ts.Cols
-		if startCol%8 != 0 {
-			startCol = ((ts.Cols / 8) + 1) * 8
-		}
-		for i := startCol; i < cols; i += 8 {
-			ts.TabStops[i] = true
-		}
-	}
-
 	ts.Grid = newGrid
 	ts.Rows = rows
 	ts.Cols = cols
@@ -751,7 +695,10 @@ func (ts *TerminalState) getLineText(row int) string {
 			if cell.Style.Underline {
 				sb.WriteString("\x1b[4m")
 			}
-			// TODO: Parse and output proper ANSI color codes for FgColor
+			if cell.Style.FgColor != "" {
+				// Simplified: just output color code
+				// TODO: Parse and output proper ANSI color codes
+			}
 
 			currentStyle = cell.Style
 		}
@@ -775,21 +722,14 @@ func (ts *TerminalState) Clone() *TerminalState {
 	defer ts.mu.RUnlock()
 
 	clone := &TerminalState{
-		Rows:           ts.Rows,
-		Cols:           ts.Cols,
-		Grid:           make([][]Cell, ts.Rows),
-		CursorRow:      ts.CursorRow,
-		CursorCol:      ts.CursorCol,
-		CursorVisible:  ts.CursorVisible,
-		SavedCursorRow: ts.SavedCursorRow,
-		SavedCursorCol: ts.SavedCursorCol,
-		CurrentStyle:   ts.CurrentStyle,
-		TabStops:       make(map[int]bool, len(ts.TabStops)),
-		Version:        ts.Version,
-	}
-
-	for k, v := range ts.TabStops {
-		clone.TabStops[k] = v
+		Rows:          ts.Rows,
+		Cols:          ts.Cols,
+		Grid:          make([][]Cell, ts.Rows),
+		CursorRow:     ts.CursorRow,
+		CursorCol:     ts.CursorCol,
+		CursorVisible: ts.CursorVisible,
+		CurrentStyle:  ts.CurrentStyle,
+		Version:       ts.Version,
 	}
 
 	// Deep copy grid
@@ -821,8 +761,10 @@ func CreateFullSyncDeltaFromRawContent(rawContent string, cursorRow, cursorCol, 
 	tempState := NewTerminalState(rows, cols)
 
 	// Process the raw ANSI content through our terminal parser
-	// Log error but continue - we want to send whatever we can
-	_ = tempState.ProcessOutput([]byte(rawContent))
+	if err := tempState.ProcessOutput([]byte(rawContent)); err != nil {
+		// Log error but continue - we want to send whatever we can
+		// (logging happens in ProcessOutput)
+	}
 
 	// Override cursor position with actual tmux cursor (our processing might differ)
 	tempState.CursorRow = cursorRow

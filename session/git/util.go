@@ -181,7 +181,7 @@ func createInitialCommit(repo *git.Repository, repoPath string) error {
 	// Create the initial commit
 	_, err = worktree.Commit("Initial commit", &git.CommitOptions{
 		Author: &object.Signature{
-			Name:  "Stapler Squad",
+			Name:  "Claude Squad",
 			Email: "stapler-squad@localhost",
 			When:  time.Now(),
 		},

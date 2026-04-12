@@ -1,17 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { createClient } from "@connectrpc/connect";
+import { createPromiseClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { SessionService } from "@/gen/session/v1/session_pb";
+import { SessionService } from "@/gen/session/v1/session_connect";
 import { VCSStatus, VCSType, FileStatus, FileChange } from "@/gen/session/v1/types_pb";
 import styles from "./VcsPanel.module.css";
 
 interface VcsPanelProps {
   sessionId: string;
   baseUrl: string;
-  /** Optional callback to navigate to a file in the Files tab. */
-  onNavigateToFile?: (path: string) => void;
 }
 
 function getFileStatusIcon(status: FileStatus): string {
@@ -65,17 +63,7 @@ function getVcsTypeName(type: VCSType): string {
   }
 }
 
-function FileList({
-  title,
-  files,
-  icon,
-  onNavigateToFile,
-}: {
-  title: string;
-  files: FileChange[];
-  icon: string;
-  onNavigateToFile?: (path: string) => void;
-}) {
+function FileList({ title, files, icon }: { title: string; files: FileChange[]; icon: string }) {
   if (files.length === 0) return null;
 
   return (
@@ -88,11 +76,7 @@ function FileList({
         {files.map((file, index) => (
           <li key={index} className={`${styles.fileItem} ${getFileStatusClass(file.status)}`}>
             <span className={styles.fileStatus}>{getFileStatusIcon(file.status)}</span>
-            <span
-              className={`${styles.filePath} ${onNavigateToFile ? styles.filePathClickable : ""}`}
-              onClick={onNavigateToFile && file.path ? () => onNavigateToFile(file.path) : undefined}
-              title={onNavigateToFile ? "Open in Files tab" : undefined}
-            >
+            <span className={styles.filePath}>
               {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
             </span>
           </li>
@@ -102,7 +86,7 @@ function FileList({
   );
 }
 
-export function VcsPanel({ sessionId, baseUrl, onNavigateToFile }: VcsPanelProps) {
+export function VcsPanel({ sessionId, baseUrl }: VcsPanelProps) {
   const [status, setStatus] = useState<VCSStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -112,7 +96,7 @@ export function VcsPanel({ sessionId, baseUrl, onNavigateToFile }: VcsPanelProps
     setError(null);
 
     try {
-      const client = createClient(
+      const client = createPromiseClient(
         SessionService,
         createConnectTransport({ baseUrl })
       );
@@ -246,25 +230,21 @@ export function VcsPanel({ sessionId, baseUrl, onNavigateToFile }: VcsPanelProps
           title="Conflicts"
           files={status.conflictFiles}
           icon="⚠️"
-          onNavigateToFile={onNavigateToFile}
         />
         <FileList
           title="Staged Changes"
           files={status.stagedFiles}
           icon="●"
-          onNavigateToFile={onNavigateToFile}
         />
         <FileList
           title="Unstaged Changes"
           files={status.unstagedFiles}
           icon="○"
-          onNavigateToFile={onNavigateToFile}
         />
         <FileList
           title="Untracked Files"
           files={status.untrackedFiles}
           icon="?"
-          onNavigateToFile={onNavigateToFile}
         />
       </div>
     </div>

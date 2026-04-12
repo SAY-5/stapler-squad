@@ -1,28 +1,15 @@
 "use client";
 
-import { useEffect, useCallback, useRef, useMemo } from "react";
-import { createClient } from "@connectrpc/connect";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { createPromiseClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { SessionService } from "@/gen/session/v1/session_pb";
+import { SessionService } from "@/gen/session/v1/session_connect";
 import { PendingApprovalProto } from "@/gen/session/v1/types_pb";
 import {
   ListPendingApprovalsRequest,
-  ListPendingApprovalsRequestSchema,
   ResolveApprovalRequest,
-  ResolveApprovalRequestSchema,
 } from "@/gen/session/v1/session_pb";
-import { create } from "@bufbuild/protobuf";
 import { getApiBaseUrl } from "@/lib/config";
-import { useAppDispatch, useAppSelector } from "@/lib/store";
-import {
-  setApprovals,
-  setLoading,
-  setError,
-  removeApproval,
-  selectApprovals,
-  selectApprovalsLoading,
-  selectApprovalsError,
-} from "@/lib/store/approvalsSlice";
 
 interface UseApprovalsOptions {
   sessionId?: string;
@@ -69,48 +56,47 @@ export function useApprovals(
 ): UseApprovalsReturn {
   const { sessionId, pollInterval = 30000, notificationTrigger } = options;
 
-  const dispatch = useAppDispatch();
-  const approvals = useAppSelector(selectApprovals);
-  const loading = useAppSelector(selectApprovalsLoading);
-  const errorStr = useAppSelector(selectApprovalsError);
+  const [approvals, setApprovals] = useState<PendingApprovalProto[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
 
-  const clientRef = useRef<ReturnType<typeof createClient<typeof SessionService>> | null>(null);
+  const clientRef = useRef<ReturnType<typeof createPromiseClient<typeof SessionService>> | null>(null);
 
   // Initialize ConnectRPC client
   useEffect(() => {
     const transport = createConnectTransport({
       baseUrl: getApiBaseUrl(),
     });
-    clientRef.current = createClient(SessionService, transport);
+    clientRef.current = createPromiseClient(SessionService, transport);
   }, []);
 
   // Fetch pending approvals
   const fetchApprovals = useCallback(async () => {
     if (!clientRef.current) return;
 
-    dispatch(setLoading(true));
-    dispatch(setError(null));
+    setLoading(true);
+    setError(null);
 
     try {
-      const request = create(ListPendingApprovalsRequestSchema, {});
+      const request = new ListPendingApprovalsRequest();
       if (sessionId !== undefined) {
         request.sessionId = sessionId;
       }
 
       const response = await clientRef.current.listPendingApprovals(request);
-      dispatch(setApprovals(response.approvals ?? []));
-      dispatch(setError(null));
+      setApprovals(response.approvals ?? []);
+      setError(null);
     } catch (err) {
       const error =
         err instanceof Error
           ? err
           : new Error("Failed to fetch pending approvals");
-      dispatch(setError(error.message));
+      setError(error);
       console.error("Failed to fetch pending approvals:", error);
     } finally {
-      dispatch(setLoading(false));
+      setLoading(false);
     }
-  }, [sessionId, dispatch]);
+  }, [sessionId]);
 
   // Refresh alias
   const refresh = useCallback(async () => {
@@ -143,26 +129,24 @@ export function useApprovals(
       if (!clientRef.current) return;
 
       // Optimistic update - remove from list immediately
-      dispatch(removeApproval(approvalId));
+      setApprovals((prev) => prev.filter((a) => a.id !== approvalId));
 
       try {
-        const request = create(ResolveApprovalRequestSchema, {
+        const request = new ResolveApprovalRequest({
           approvalId,
           decision: "allow",
         });
         await clientRef.current.resolveApproval(request);
       } catch (err) {
         console.error("Failed to approve:", err);
-        dispatch(
-          setError(
-            err instanceof Error ? err.message : "Failed to approve request"
-          )
+        setError(
+          err instanceof Error ? err : new Error("Failed to approve request")
         );
         // Rollback - refetch to get correct state
         await refresh();
       }
     },
-    [refresh, dispatch]
+    [refresh]
   );
 
   // Deny a pending approval
@@ -171,10 +155,10 @@ export function useApprovals(
       if (!clientRef.current) return;
 
       // Optimistic update - remove from list immediately
-      dispatch(removeApproval(approvalId));
+      setApprovals((prev) => prev.filter((a) => a.id !== approvalId));
 
       try {
-        const request = create(ResolveApprovalRequestSchema, {
+        const request = new ResolveApprovalRequest({
           approvalId,
           decision: "deny",
           message,
@@ -182,21 +166,15 @@ export function useApprovals(
         await clientRef.current.resolveApproval(request);
       } catch (err) {
         console.error("Failed to deny:", err);
-        dispatch(
-          setError(
-            err instanceof Error ? err.message : "Failed to deny request"
-          )
+        setError(
+          err instanceof Error ? err : new Error("Failed to deny request")
         );
         // Rollback - refetch to get correct state
         await refresh();
       }
     },
-    [refresh, dispatch]
+    [refresh]
   );
-
-  // Convert error string back to Error object for backward compatibility.
-  // Memoised so the Error identity stays stable across renders.
-  const error = useMemo(() => (errorStr ? new Error(errorStr) : null), [errorStr]);
 
   return {
     approvals,

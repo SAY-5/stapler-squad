@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { createClient } from "@connectrpc/connect";
+import { createPromiseClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { SessionService } from "@/gen/session/v1/session_pb";
+import { SessionService } from "@/gen/session/v1/session_connect";
 import { AnalyticsSummaryProto, DailyBucketProto } from "@/gen/session/v1/types_pb";
-import { GetApprovalAnalyticsRequest, GetApprovalAnalyticsRequestSchema } from "@/gen/session/v1/session_pb";
-import { create } from "@bufbuild/protobuf";
+import { GetApprovalAnalyticsRequest } from "@/gen/session/v1/session_pb";
 import { getApiBaseUrl } from "@/lib/config";
 
 interface UseApprovalAnalyticsOptions {
@@ -37,11 +36,11 @@ export function useApprovalAnalytics(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  const clientRef = useRef<ReturnType<typeof createClient<typeof SessionService>> | null>(null);
+  const clientRef = useRef<ReturnType<typeof createPromiseClient<typeof SessionService>> | null>(null);
 
   useEffect(() => {
     const transport = createConnectTransport({ baseUrl: getApiBaseUrl() });
-    clientRef.current = createClient(SessionService, transport);
+    clientRef.current = createPromiseClient(SessionService, transport);
   }, []);
 
   const fetchAnalytics = useCallback(async () => {
@@ -49,7 +48,7 @@ export function useApprovalAnalytics(
     setLoading(true);
     setError(null);
     try {
-      const req = create(GetApprovalAnalyticsRequestSchema, { windowDays });
+      const req = new GetApprovalAnalyticsRequest({ windowDays });
       const resp = await clientRef.current.getApprovalAnalytics(req);
       setSummary(resp.summary ?? null);
       setDailyBuckets(resp.dailyBuckets ?? []);

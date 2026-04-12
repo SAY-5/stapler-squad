@@ -2,23 +2,16 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createClient } from "@connectrpc/connect";
+import { createPromiseClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { SessionService } from "@/gen/session/v1/session_pb";
-import { ResolveApprovalRequest, ResolveApprovalRequestSchema } from "@/gen/session/v1/session_pb";
-import { create } from "@bufbuild/protobuf";
+import { SessionService } from "@/gen/session/v1/session_connect";
+import { ResolveApprovalRequest } from "@/gen/session/v1/session_pb";
 import { useNotifications } from "@/lib/contexts/NotificationContext";
 import { useAuditLog } from "@/lib/hooks/useAuditLog";
 import { formatRelativeTime } from "@/lib/utils/datetime";
 import { groupNotifications } from "@/lib/utils/notificationGrouping";
 import { getApiBaseUrl } from "@/lib/config";
-import { NotificationData } from "@/lib/types/notification";
-import {
-  notificationTypeIcon,
-  notificationTypeLabel,
-  priorityColor,
-  notificationTypeFilter,
-} from "@/lib/utils/notificationMapping";
+import { NotificationData } from "./NotificationToast";
 import styles from "./NotificationPanel.module.css";
 
 type TypeFilter = "all" | "approval_needed" | "error" | "task_complete" | "info";
@@ -44,7 +37,6 @@ export function NotificationPanel() {
     markAsRead,
     markAllAsRead,
     removeFromHistory,
-    acknowledgeNotification,
     clearHistory,
     getUnreadCount,
     historyLoading,
@@ -55,11 +47,11 @@ export function NotificationPanel() {
   const auditLog = useAuditLog();
 
   // Lightweight RPC client for resolving approvals directly from the panel
-  const clientRef = useRef<ReturnType<typeof createClient<typeof SessionService>> | null>(null);
+  const clientRef = useRef<ReturnType<typeof createPromiseClient<typeof SessionService>> | null>(null);
   const getClient = useCallback(() => {
     if (!clientRef.current) {
       const transport = createConnectTransport({ baseUrl: getApiBaseUrl() });
-      clientRef.current = createClient(SessionService, transport);
+      clientRef.current = createPromiseClient(SessionService, transport);
     }
     return clientRef.current;
   }, []);
@@ -98,10 +90,9 @@ export function NotificationPanel() {
   const resolveApproval = useCallback(async (approvalId: string, decision: "allow" | "deny", notificationIds: string | string[]) => {
     setPendingApprovals(prev => ({ ...prev, [approvalId]: true }));
     try {
-      await getClient().resolveApproval(create(ResolveApprovalRequestSchema, { approvalId, decision }));
+      await getClient().resolveApproval(new ResolveApprovalRequest({ approvalId, decision }));
       setResolvedApprovals(prev => ({ ...prev, [approvalId]: decision }));
-      // Single call: marks as read in history AND closes the active toast
-      acknowledgeNotification(notificationIds);
+      markAsRead(notificationIds);
     } catch (err) {
       console.error("Failed to resolve approval:", err);
       // Approval already timed out or was resolved elsewhere — mark as expired.
@@ -109,16 +100,32 @@ export function NotificationPanel() {
     } finally {
       setPendingApprovals(prev => { const next = { ...prev }; delete next[approvalId]; return next; });
     }
-  }, [getClient, acknowledgeNotification]);
+  }, [getClient, markAsRead]);
   // Filter notifications by search query and type
   const filteredNotifications = useMemo(() => {
     let list = notificationHistory;
 
     if (typeFilter !== "all") {
-      const allowed = new Set(
-        notificationTypeFilter(typeFilter, list.map((n) => n.notificationType))
-      );
-      list = list.filter((n) => allowed.has(n.notificationType));
+      if (typeFilter === "error") {
+        // "Error" pill covers error + task_failed + warning
+        list = list.filter((n) =>
+          n.notificationType === "error" ||
+          n.notificationType === "task_failed" ||
+          n.notificationType === "warning"
+        );
+      } else if (typeFilter === "info") {
+        // "Info" covers everything not covered by the other explicit filters
+        list = list.filter(
+          (n) =>
+            n.notificationType !== "approval_needed" &&
+            n.notificationType !== "error" &&
+            n.notificationType !== "task_failed" &&
+            n.notificationType !== "warning" &&
+            n.notificationType !== "task_complete"
+        );
+      } else {
+        list = list.filter((n) => n.notificationType === typeFilter);
+      }
     }
 
     if (searchQuery.trim()) {
@@ -148,9 +155,72 @@ export function NotificationPanel() {
     }
   };
 
-  const getPriorityColor = (priority?: NotificationData["priority"]) => priorityColor(priority);
-  const getTypeIcon = (type?: NotificationData["notificationType"]) => notificationTypeIcon(type);
-  const getTypeLabel = (type?: NotificationData["notificationType"]) => notificationTypeLabel(type);
+  const getPriorityColor = (priority?: string) => {
+    switch (priority) {
+      case "urgent":
+        return "var(--color-error, #f44336)";
+      case "high":
+        return "var(--color-warning, #ff9800)";
+      case "medium":
+        return "var(--color-info, #2196f3)";
+      case "low":
+        return "var(--color-success, #4caf50)";
+      default:
+        return "var(--color-primary, #0070f3)";
+    }
+  };
+
+  const getTypeIcon = (notificationType?: NotificationData["notificationType"]) => {
+    switch (notificationType) {
+      case "approval_needed":
+        return "⚠️";
+      case "error":
+        return "❌";
+      case "warning":
+        return "⚠️";
+      case "task_complete":
+        return "✅";
+      case "task_failed":
+        return "💥";
+      case "progress":
+        return "⏳";
+      case "question":
+        return "❓";
+      case "reminder":
+        return "⏰";
+      case "system":
+        return "⚙️";
+      default:
+        return "🔔";
+    }
+  };
+
+  const getTypeLabel = (notificationType?: NotificationData["notificationType"]) => {
+    switch (notificationType) {
+      case "approval_needed":
+        return "Approval Needed";
+      case "error":
+        return "Error";
+      case "warning":
+        return "Warning";
+      case "task_complete":
+        return "Task Complete";
+      case "task_failed":
+        return "Task Failed";
+      case "progress":
+        return "Progress";
+      case "question":
+        return "Question";
+      case "reminder":
+        return "Reminder";
+      case "system":
+        return "System";
+      case "custom":
+        return "Custom";
+      default:
+        return "Info";
+    }
+  };
 
   // Build context string for notification (project/directory via app)
   const getContextString = (notification: NotificationData) => {

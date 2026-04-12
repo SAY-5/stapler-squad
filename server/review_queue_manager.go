@@ -168,12 +168,13 @@ func (rqm *ReactiveQueueManager) handleUserInteraction(event *events.Event) {
 	}
 
 	// Update LastUserResponse timestamp
-	respondedAt := inst.MarkUserResponded()
-	log.InfoLog.Printf("[ReactiveQueueManager] Updated LastUserResponse for '%s'", sessionID)
+	inst.LastUserResponse = time.Now()
+	log.InfoLog.Printf("[ReactiveQueueManager] Updated LastUserResponse for '%s' to %v",
+		sessionID, inst.LastUserResponse)
 
 	// Persist timestamp (critical for restart scenarios)
 	if rqm.storage != nil {
-		if err := rqm.storage.UpdateInstanceLastUserResponse(inst.Title, respondedAt); err != nil {
+		if err := rqm.storage.UpdateInstanceLastUserResponse(inst.Title, inst.LastUserResponse); err != nil {
 			log.ErrorLog.Printf("Failed to persist LastUserResponse for '%s': %v", sessionID, err)
 		}
 	}
@@ -237,12 +238,9 @@ func (rqm *ReactiveQueueManager) OnItemAdded(item *session.ReviewItem) {
 	}
 	rqm.publishToClients(event)
 
-	// Publish an EventNotification to the EventBus so the notification history store
-	// captures this event — but skip APPROVAL_PENDING items. The ApprovalHandler already
-	// broadcasts a richer notification (with the actual command preview and approval UUID)
-	// when the HTTP hook fires. Publishing again here would create a duplicate card in the
-	// notification panel because APPROVAL_NEEDED records are never deduplicated server-side.
-	if rqm.eventBus != nil && item.Reason != session.ReasonApprovalPending {
+	// Also publish an EventNotification to the EventBus so the notification history
+	// store captures this event. This unifies all notification sources through the EventBus.
+	if rqm.eventBus != nil {
 		notifType, notifPriority := rqm.mapReviewItemToNotification(item)
 		notifID := fmt.Sprintf("review-queue-%s-%d", item.SessionID, item.DetectedAt.UnixMilli())
 		title := fmt.Sprintf("%s: %s", item.Reason.String(), item.SessionName)

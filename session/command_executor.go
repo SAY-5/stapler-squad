@@ -158,10 +158,7 @@ func (ce *CommandExecutor) executionLoop() {
 			if cmd == nil {
 				// No commands available, wait for notification while draining response channel
 				// to prevent "channel full" warnings when output arrives during idle periods
-				if !ce.waitForCommandOrDrain(responseCh) {
-					// Response channel closed - session is stopping, exit the loop
-					return
-				}
+				ce.waitForCommandOrDrain(responseCh)
 				continue
 			}
 
@@ -194,32 +191,25 @@ func (ce *CommandExecutor) executionLoop() {
 
 // waitForCommandOrDrain waits for a new command while draining the response channel
 // to prevent buffer overflow when output arrives during idle periods.
-// Returns true if the caller should continue (timer fired or command ready),
-// false if the response channel closed (caller should exit).
-func (ce *CommandExecutor) waitForCommandOrDrain(responseCh <-chan ResponseChunk) bool {
-	// Create the timer once outside the loop. Using time.After() inside the loop
-	// allocates a new channel+timer on every iteration, causing massive GC pressure
-	// when response chunks are flowing (thousands of leaked timers per second).
-	timer := time.NewTimer(1 * time.Second)
-	defer timer.Stop()
+func (ce *CommandExecutor) waitForCommandOrDrain(responseCh <-chan ResponseChunk) {
 	for {
 		select {
 		case <-ce.ctx.Done():
-			return false
+			return
 		case <-ce.queue.NotifyChannel():
 			// New command available
-			return true
+			return
 		case _, ok := <-responseCh:
 			// Drain response chunks while idle - we don't need the data,
 			// just preventing channel overflow
 			if !ok {
-				// Response channel closed - session is stopping
-				return false
+				// Channel closed
+				return
 			}
 			// Continue draining
-		case <-timer.C:
+		case <-time.After(1 * time.Second):
 			// Periodic check for context cancellation
-			return true
+			return
 		}
 	}
 }
@@ -258,7 +248,7 @@ func (ce *CommandExecutor) executeCommand(cmd *Command, responseCh <-chan Respon
 
 	// Monitor response and detect status changes
 	var outputBuffer []byte
-	lastStatus := detection.StatusUnknown
+	var lastStatus detection.DetectedStatus = detection.StatusUnknown
 	timeoutTimer := time.NewTimer(ce.options.Timeout)
 	defer timeoutTimer.Stop()
 

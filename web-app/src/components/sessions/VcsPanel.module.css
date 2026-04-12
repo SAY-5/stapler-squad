@@ -4,7 +4,7 @@
   height: 100%;
   padding: 16px;
   overflow-y: auto;
-  background: var(--background);
+  background: var(--bg-primary, #1a1a1a);
   color: var(--text-primary, #e0e0e0);
 }
 
@@ -91,7 +91,7 @@
 }
 
 .refreshButton:hover {
-  background: var(--hover-background);
+  background: var(--bg-hover, #333);
   border-color: var(--border-hover, #555);
 }
 
@@ -99,7 +99,7 @@
 .branchInfo {
   margin-bottom: 16px;
   padding: 12px;
-  background: var(--card-background);
+  background: var(--bg-secondary, #222);
   border-radius: 8px;
 }
 
@@ -126,7 +126,7 @@
   font-family: monospace;
   font-size: 12px;
   color: var(--text-secondary, #888);
-  background: var(--background);
+  background: var(--bg-primary, #1a1a1a);
   padding: 2px 8px;
   border-radius: 4px;
 }
@@ -148,7 +148,7 @@
   gap: 8px;
   margin-bottom: 16px;
   padding: 8px 12px;
-  background: var(--card-background);
+  background: var(--bg-secondary, #222);
   border-radius: 6px;
   font-size: 13px;
 }
@@ -240,7 +240,7 @@
 }
 
 .fileSection {
-  background: var(--card-background);
+  background: var(--bg-secondary, #222);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -253,7 +253,7 @@
   padding: 10px 12px;
   font-size: 13px;
   font-weight: 600;
-  background: var(--hover-background);
+  background: var(--bg-tertiary, #2a2a2a);
   border-bottom: 1px solid var(--border-color, #333);
 }
 
@@ -324,15 +324,4 @@
 .conflict .filePath {
   color: #f97583;
   font-weight: bold;
-}
-
-.filePathClickable {
-  cursor: pointer;
-  text-decoration: underline;
-  text-decoration-style: dotted;
-}
-
-.filePathClickable:hover {
-  text-decoration-style: solid;
-  opacity: 0.85;
 }

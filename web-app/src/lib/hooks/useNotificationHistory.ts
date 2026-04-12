@@ -1,19 +1,15 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { createClient } from "@connectrpc/connect";
+import { createPromiseClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
-import { SessionService } from "@/gen/session/v1/session_pb";
+import { SessionService } from "@/gen/session/v1/session_connect";
 import {
   NotificationHistoryRecord,
   GetNotificationHistoryRequest,
-  GetNotificationHistoryRequestSchema,
   MarkNotificationReadRequest,
-  MarkNotificationReadRequestSchema,
   ClearNotificationHistoryRequest,
-  ClearNotificationHistoryRequestSchema,
 } from "@/gen/session/v1/session_pb";
-import { create } from "@bufbuild/protobuf";
 import { getApiBaseUrl } from "@/lib/config";
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -45,14 +41,14 @@ export function useNotificationHistory(): UseNotificationHistoryReturn {
   const [hasMore, setHasMore] = useState(false);
   const [offset, setOffset] = useState(0);
 
-  const clientRef = useRef<ReturnType<typeof createClient<typeof SessionService>> | null>(null);
+  const clientRef = useRef<ReturnType<typeof createPromiseClient<typeof SessionService>> | null>(null);
 
   // Initialize ConnectRPC client
   useEffect(() => {
     const transport = createConnectTransport({
       baseUrl: getApiBaseUrl(),
     });
-    clientRef.current = createClient(SessionService, transport);
+    clientRef.current = createPromiseClient(SessionService, transport);
   }, []);
 
   // Fetch notification history from the server
@@ -64,7 +60,7 @@ export function useNotificationHistory(): UseNotificationHistoryReturn {
 
     try {
       const currentOffset = resetOffset ? 0 : offset;
-      const request = create(GetNotificationHistoryRequestSchema, {
+      const request = new GetNotificationHistoryRequest({
         limit: DEFAULT_PAGE_SIZE,
         offset: currentOffset,
       });
@@ -131,7 +127,7 @@ export function useNotificationHistory(): UseNotificationHistoryReturn {
     setUnreadCount((prev) => Math.max(0, prev - ids.length));
 
     try {
-      const request = create(MarkNotificationReadRequestSchema, {
+      const request = new MarkNotificationReadRequest({
         notificationIds: ids,
       });
       await clientRef.current.markNotificationRead(request);
@@ -153,7 +149,7 @@ export function useNotificationHistory(): UseNotificationHistoryReturn {
     setUnreadCount(0);
 
     try {
-      const request = create(MarkNotificationReadRequestSchema, {
+      const request = new MarkNotificationReadRequest({
         notificationIds: [], // empty = mark all
       });
       await clientRef.current.markNotificationRead(request);
@@ -175,7 +171,7 @@ export function useNotificationHistory(): UseNotificationHistoryReturn {
     setHasMore(false);
 
     try {
-      const request = create(ClearNotificationHistoryRequestSchema, {
+      const request = new ClearNotificationHistoryRequest({
         beforeTimestamp,
       });
       await clientRef.current.clearNotificationHistory(request);

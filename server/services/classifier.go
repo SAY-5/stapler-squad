@@ -78,10 +78,8 @@ const (
 
 // builtinAgentTools is the set of Claude Code tool names that are planning / task-management
 // tools with no side effects requiring review.
-// Note: AskUserQuestion is intentionally excluded — it must be escalated so the
-// user can read and respond to Claude's question via the web UI.
 var builtinAgentTools = map[string]bool{
-	"exitplanmode": true, "enterplanmode": true,
+	"exitplanmode": true, "enterplanmode": true, "askuserquestion": true,
 	"todowrite": true, "taskcreate": true, "taskupdate": true, "taskget": true,
 	"tasklist": true, "taskoutput": true, "taskstop": true,
 	"notebookedit": true, "skill": true,
@@ -274,10 +272,6 @@ type Rule struct {
 	CommandPattern *regexp.Regexp
 	// FilePattern matches against tool_input["file_path"]. nil means any file path matches.
 	FilePattern *regexp.Regexp
-	// PathMatcher applies structured path-semantic checks to Bash command arguments.
-	// Arguments are expanded (tilde, env vars) before matching.
-	// When set alongside CommandPattern/Criteria, all must match (AND semantics).
-	PathMatcher *PathMatcher
 	Decision    ClassificationDecision
 	RiskLevel   RiskLevel
 	Reason      string
@@ -342,21 +336,21 @@ func (c *RuleBasedClassifier) Classify(payload PermissionRequestPayload, ctx Cla
 		if cmd != "" {
 			cmds := ExtractAllCommands(cmd)
 			if len(cmds) > 1 {
-				return c.classifyCompound(payload, cmds, ctx)
+				return c.classifyCompound(payload, cmds)
 			}
 		}
 	}
 
-	return c.classifySingle(payload, ctx)
+	return c.classifySingle(payload)
 }
 
 // classifySingle evaluates rules against a single (non-compound) payload.
-func (c *RuleBasedClassifier) classifySingle(payload PermissionRequestPayload, ctx ClassificationContext) ClassificationResult {
+func (c *RuleBasedClassifier) classifySingle(payload PermissionRequestPayload) ClassificationResult {
 	for _, rule := range c.rules {
 		if !rule.Enabled {
 			continue
 		}
-		if c.matchesRule(rule, payload, ctx) {
+		if c.matchesRule(rule, payload) {
 			return ClassificationResult{
 				Decision:    rule.Decision,
 				RiskLevel:   rule.RiskLevel,
@@ -377,7 +371,7 @@ func (c *RuleBasedClassifier) classifySingle(payload PermissionRequestPayload, c
 // classifyCompound evaluates each sub-command extracted from a compound Bash command.
 // Pass 1: any deny/escalate decision on any sub-command wins immediately.
 // Pass 2: every sub-command must be matched by an allow rule; otherwise escalate.
-func (c *RuleBasedClassifier) classifyCompound(payload PermissionRequestPayload, cmds []ParsedCommand, ctx ClassificationContext) ClassificationResult {
+func (c *RuleBasedClassifier) classifyCompound(payload PermissionRequestPayload, cmds []ParsedCommand) ClassificationResult {
 	// Pass 1: deny/escalate takes priority.
 	for _, sub := range cmds {
 		subPayload := payloadWithCommand(payload, sub.Raw)
@@ -385,7 +379,7 @@ func (c *RuleBasedClassifier) classifyCompound(payload PermissionRequestPayload,
 			if !rule.Enabled {
 				continue
 			}
-			if c.matchesRule(rule, subPayload, ctx) {
+			if c.matchesRule(rule, subPayload) {
 				if rule.Decision == AutoDeny || rule.Decision == Escalate {
 					return ClassificationResult{
 						Decision:    rule.Decision,
@@ -411,7 +405,7 @@ func (c *RuleBasedClassifier) classifyCompound(payload PermissionRequestPayload,
 			if !rule.Enabled {
 				continue
 			}
-			if rule.Decision == AutoAllow && c.matchesRule(rule, subPayload, ctx) {
+			if rule.Decision == AutoAllow && c.matchesRule(rule, subPayload) {
 				covered = true
 				if firstAllowRule == nil {
 					firstAllowRule = &c.rules[i]
@@ -477,7 +471,7 @@ func (c *RuleBasedClassifier) BuildContext(cwd string) ClassificationContext {
 }
 
 // matchesRule returns true if all non-nil criteria in rule match the payload.
-func (c *RuleBasedClassifier) matchesRule(rule Rule, payload PermissionRequestPayload, ctx ClassificationContext) bool {
+func (c *RuleBasedClassifier) matchesRule(rule Rule, payload PermissionRequestPayload) bool {
 	// Tool name / pattern / category match.
 	if rule.ToolName != "" {
 		if !strings.EqualFold(payload.ToolName, rule.ToolName) {
@@ -492,23 +486,14 @@ func (c *RuleBasedClassifier) matchesRule(rule Rule, payload PermissionRequestPa
 		if cat != rule.ToolCategory {
 			// ToolCategoryBuiltinAgent is a sub-category of ToolCategoryBuiltin.
 			// A rule targeting "builtin" should also match agent tools.
-			if rule.ToolCategory != ToolCategoryBuiltin || cat != ToolCategoryBuiltinAgent {
+			if !(rule.ToolCategory == ToolCategoryBuiltin && cat == ToolCategoryBuiltinAgent) {
 				return false
 			}
 		}
 	}
 
 	cmd, _ := payload.ToolInput["command"].(string)
-
-	// Parse once; reuse for Criteria and PathMatcher checks.
-	var parsedCmds []ParsedCommand // populated lazily on first use below
-
 	if rule.CommandPattern != nil {
-		// CommandPattern matches against the full raw command string so that redirect
-		// operators (e.g. ">> .env") and other shell syntax outside of CallExpr nodes
-		// are included in the match.  Rules that also set PathMatcher rely on the
-		// PathMatcher stage to reject false positives where the pattern text appears
-		// inside heredoc bodies, echo arguments, or other non-executed contexts.
 		if !rule.CommandPattern.MatchString(cmd) {
 			return false
 		}
@@ -516,13 +501,11 @@ func (c *RuleBasedClassifier) matchesRule(rule Rule, payload PermissionRequestPa
 
 	// Structured criteria matching: parse the command and evaluate against Criteria.
 	if rule.Criteria != nil {
-		if parsedCmds == nil {
-			parsedCmds = ExtractAllCommands(cmd)
-		}
-		if len(parsedCmds) == 0 {
+		cmds := ExtractAllCommands(cmd)
+		if len(cmds) == 0 {
 			return false
 		}
-		if !rule.Criteria.Matches(parsedCmds[0]) {
+		if !rule.Criteria.Matches(cmds[0]) {
 			return false
 		}
 	}
@@ -530,19 +513,6 @@ func (c *RuleBasedClassifier) matchesRule(rule Rule, payload PermissionRequestPa
 	filePath, _ := payload.ToolInput["file_path"].(string)
 	if rule.FilePattern != nil {
 		if !rule.FilePattern.MatchString(filePath) {
-			return false
-		}
-	}
-
-	// Structured path matching: expand arguments and classify paths semantically.
-	if rule.PathMatcher != nil {
-		if parsedCmds == nil {
-			parsedCmds = ExtractAllCommands(cmd)
-		}
-		if len(parsedCmds) == 0 {
-			return false
-		}
-		if !rule.PathMatcher.Matches(parsedCmds[0].ExpandedArgs, ctx) {
 			return false
 		}
 	}
@@ -594,13 +564,10 @@ func SeedRules() []Rule {
 			Source:      "seed",
 		},
 		{
-			ID:   "seed-deny-rm-rf-root",
-			Name: "Block rm -rf on root or home directory",
-			// CommandPattern checks for the recursive+force flag combination.
-			// PathMatcher checks that the target resolves to root or home (after tilde/$HOME expansion).
+			ID:             "seed-deny-rm-rf-root",
+			Name:           "Block rm -rf on root or home paths",
 			ToolName:       "Bash",
-			CommandPattern: regexp.MustCompile(`rm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)`),
-			PathMatcher:    &PathMatcher{ArgIndex: -1, MatchIf: PathRoot | PathHome},
+			CommandPattern: regexp.MustCompile(`rm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\s+(/|~|\$HOME)`),
 			Decision:       AutoDeny,
 			RiskLevel:      RiskCritical,
 			Reason:         "Deleting the root or home directory would cause irreversible data loss.",
@@ -1154,11 +1121,11 @@ func SeedRules() []Rule {
 			Name:     "Allow Node.js runtime and TypeScript tools",
 			ToolName: "Bash",
 			Criteria: &CommandCriteria{
-				Programs: []string{"node", "ts-node", "tsx"},
+				Programs: []string{"node", "tsc", "ts-node", "tsx"},
 			},
 			Decision:  AutoAllow,
 			RiskLevel: RiskLow,
-			Reason:    "Node.js runtime and TypeScript execution tools for project code.",
+			Reason:    "Node.js runtime and TypeScript compiler for project code.",
 			Priority:  100,
 			Enabled:   true,
 			Source:    "seed",
@@ -1188,40 +1155,6 @@ func SeedRules() []Rule {
 			Decision:  AutoAllow,
 			RiskLevel: RiskLow,
 			Reason:    "Make is a standard build tool for running project tasks.",
-			Priority:  100,
-			Enabled:   true,
-			Source:    "seed",
-		},
-		{
-			// opa fmt --diff shows formatting diffs without writing; opa test runs policy tests.
-			// opa eval/run/exec are excluded (can evaluate arbitrary policies against data).
-			ID:       "seed-allow-bash-opa",
-			Name:     "Allow OPA format check and test",
-			ToolName: "Bash",
-			Criteria: &CommandCriteria{
-				Programs:    []string{"opa"},
-				Subcommands: []string{"fmt", "test", "check"},
-			},
-			Decision:  AutoAllow,
-			RiskLevel: RiskLow,
-			Reason:    "OPA fmt/test/check are read-only policy validation operations.",
-			Priority:  100,
-			Enabled:   true,
-			Source:    "seed",
-		},
-		{
-			// tsc --noEmit is the standard type-checking invocation; tsc with output flags
-			// (--outDir, --outFile, -p) compiles and writes files — those escalate by default.
-			ID:       "seed-allow-bash-tsc",
-			Name:     "Allow TypeScript compiler (type-check only)",
-			ToolName: "Bash",
-			Criteria: &CommandCriteria{
-				Programs:       []string{"tsc"},
-				ForbiddenFlags: []string{"--outDir", "--outFile", "--declaration", "--declarationDir"},
-			},
-			Decision:  AutoAllow,
-			RiskLevel: RiskLow,
-			Reason:    "tsc without output flags runs type-checking only (no file writes).",
 			Priority:  100,
 			Enabled:   true,
 			Source:    "seed",
@@ -1340,8 +1273,6 @@ func SeedRules() []Rule {
 			// Core Claude Code agent interaction and task management tools.
 			// These tools pose no risk (they ask questions, manage task lists, or signal
 			// plan approval) and should never require manual review.
-			// AskUserQuestion is included — it surfaces Claude's questions directly to the user
-			// via the standard permission prompt rather than blocking in the review queue.
 			// Uses ToolCategory so new agent tools are auto-matched without rule updates.
 			ID:           "seed-allow-agent-tools",
 			Name:         "Allow Claude Code agent and planning tools",

@@ -334,20 +334,20 @@ func (g *DiffGenerator) moveCursorTo(row, col int) {
 	// Use the cheaper option
 	if absCost <= relCost || (deltaRow != 0 && deltaCol != 0) {
 		// Absolute positioning (1-indexed)
-		fmt.Fprintf(&g.output, "\x1b[%d;%dH", row+1, col+1)
+		g.output.WriteString(fmt.Sprintf("\x1b[%d;%dH", row+1, col+1))
 	} else {
 		// Relative positioning
 		if deltaRow > 0 {
 			if deltaRow == 1 {
 				g.output.WriteString("\x1b[B")
 			} else {
-				fmt.Fprintf(&g.output, "\x1b[%dB", deltaRow)
+				g.output.WriteString(fmt.Sprintf("\x1b[%dB", deltaRow))
 			}
 		} else if deltaRow < 0 {
 			if deltaRow == -1 {
 				g.output.WriteString("\x1b[A")
 			} else {
-				fmt.Fprintf(&g.output, "\x1b[%dA", -deltaRow)
+				g.output.WriteString(fmt.Sprintf("\x1b[%dA", -deltaRow))
 			}
 		}
 
@@ -358,13 +358,13 @@ func (g *DiffGenerator) moveCursorTo(row, col int) {
 				if deltaCol == 1 {
 					g.output.WriteString("\x1b[C")
 				} else {
-					fmt.Fprintf(&g.output, "\x1b[%dC", deltaCol)
+					g.output.WriteString(fmt.Sprintf("\x1b[%dC", deltaCol))
 				}
 			} else {
 				if deltaCol == -1 {
 					g.output.WriteString("\x1b[D")
 				} else {
-					fmt.Fprintf(&g.output, "\x1b[%dD", -deltaCol)
+					g.output.WriteString(fmt.Sprintf("\x1b[%dD", -deltaCol))
 				}
 			}
 		}
@@ -387,7 +387,10 @@ func (g *DiffGenerator) emitStyleTransition(target session.CellStyle) {
 	var codes []string
 
 	// Check if we need to reset first
-	needsReset := g.currentStyle.Bold && !target.Bold
+	needsReset := false
+	if g.currentStyle.Bold && !target.Bold {
+		needsReset = true
+	}
 	if g.currentStyle.Italic && !target.Italic {
 		needsReset = true
 	}

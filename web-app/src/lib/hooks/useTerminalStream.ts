@@ -1,9 +1,8 @@
 "use client";
 
-import { createClient } from "@connectrpc/connect";
-import { SessionService } from "@/gen/session/v1/session_pb";
-import { TerminalData, TerminalDataSchema, CurrentPaneRequest, CurrentPaneRequestSchema } from "@/gen/session/v1/events_pb";
-import { create } from "@bufbuild/protobuf";
+import { createPromiseClient } from "@connectrpc/connect";
+import { SessionService } from "@/gen/session/v1/session_connect";
+import { TerminalData, CurrentPaneRequest } from "@/gen/session/v1/events_pb";
 import { createWebsocketBasedTransport } from "@/lib/transport/websocket-transport";
 import { createAuthInterceptor } from "@/lib/config";
 import { useEffect, useRef, useState, useCallback } from "react";
@@ -81,7 +80,7 @@ export function useTerminalStream({
   const isConnectedRef = useRef(false);
   const textDecoderRef = useRef(new TextDecoder());
 
-  const clientRef = useRef(createClient(
+  const clientRef = useRef(createPromiseClient(
     SessionService,
     createWebsocketBasedTransport({
       baseUrl,
@@ -152,7 +151,7 @@ export function useTerminalStream({
       messageQueueRef.current = new MessageQueue();
 
       // Send initial handshake with dimensions
-      const currentPaneReq = create(CurrentPaneRequestSchema, {
+      const currentPaneReq = new CurrentPaneRequest({
         lines: 50,
         includeEscapes: true,
         streamingMode: streamingMode,
@@ -167,7 +166,7 @@ export function useTerminalStream({
       }
 
       messageQueueRef.current.push(
-        create(TerminalDataSchema, {
+        new TerminalData({
           sessionId,
           data: { case: "currentPaneRequest", value: currentPaneReq },
         })

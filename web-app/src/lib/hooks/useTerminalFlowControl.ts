@@ -1,8 +1,7 @@
 "use client";
 
 import { useRef, useState, useCallback } from "react";
-import { TerminalData, TerminalDataSchema, TerminalInput, TerminalInputSchema, TerminalResize, TerminalResizeSchema, ScrollbackRequest, ScrollbackRequestSchema, CurrentPaneRequest, CurrentPaneRequestSchema, FlowControl, FlowControlSchema, InputWithEcho, InputWithEchoSchema } from "@/gen/session/v1/events_pb";
-import { create } from "@bufbuild/protobuf";
+import { TerminalData, TerminalInput, TerminalResize, ScrollbackRequest, CurrentPaneRequest, FlowControl, InputWithEcho } from "@/gen/session/v1/events_pb";
 import { StateApplicator } from "@/lib/terminal/StateApplicator";
 import { EchoOverlay } from "@/lib/terminal/EchoOverlay";
 import type { Terminal } from '@xterm/xterm';
@@ -127,7 +126,7 @@ export function useTerminalFlowControl({
         rows: currentTerminal.rows,
       };
 
-      const currentPaneReq = create(CurrentPaneRequestSchema, {
+      const currentPaneReq = new CurrentPaneRequest({
         lines: 50,
         includeEscapes: true,
         targetCols: currentTerminal.cols,
@@ -136,7 +135,7 @@ export function useTerminalFlowControl({
       });
 
       pushMessage(
-        create(TerminalDataSchema, {
+        new TerminalData({
           sessionId,
           data: {
             case: "currentPaneRequest",
@@ -311,11 +310,11 @@ export function useTerminalFlowControl({
     try {
       const inputBytes = new TextEncoder().encode(input);
       pushMessage(
-        create(TerminalDataSchema, {
+        new TerminalData({
           sessionId,
           data: {
             case: "input",
-            value: create(TerminalInputSchema, { data: inputBytes }),
+            value: new TerminalInput({ data: inputBytes }),
           },
         })
       );
@@ -341,11 +340,11 @@ export function useTerminalFlowControl({
       const inputBytes = new TextEncoder().encode(input);
 
       pushMessage(
-        create(TerminalDataSchema, {
+        new TerminalData({
           sessionId,
           data: {
             case: "inputEcho",
-            value: create(InputWithEchoSchema, {
+            value: new InputWithEcho({
               data: inputBytes,
               echoNum: echoNum,
               clientTimestampMs: BigInt(clientTimestamp),
@@ -380,11 +379,11 @@ export function useTerminalFlowControl({
       console.log(`[useTerminalFlowControl] Sending resize to server: ${cols}x${rows}`);
       lastResizeTimeRef.current = now;
       pushMessage(
-        create(TerminalDataSchema, {
+        new TerminalData({
           sessionId,
           data: {
             case: "resize",
-            value: create(TerminalResizeSchema, { cols, rows }),
+            value: new TerminalResize({ cols, rows }),
           },
         })
       );
@@ -395,11 +394,11 @@ export function useTerminalFlowControl({
 
         console.log(`[useTerminalFlowControl] Requesting fresh pane content after resize`);
         pushMessage(
-          create(TerminalDataSchema, {
+          new TerminalData({
             sessionId,
             data: {
               case: "currentPaneRequest",
-              value: create(CurrentPaneRequestSchema, {
+              value: new CurrentPaneRequest({
                 lines: 50,
                 includeEscapes: true,
                 targetCols: cols,
@@ -424,11 +423,11 @@ export function useTerminalFlowControl({
     try {
       console.log(`[useTerminalFlowControl] Requesting scrollback: fromSeq=${fromSequence}, limit=${limit}`);
       pushMessage(
-        create(TerminalDataSchema, {
+        new TerminalData({
           sessionId,
           data: {
             case: "scrollbackRequest",
-            value: create(ScrollbackRequestSchema, {
+            value: new ScrollbackRequest({
               fromSequence: BigInt(fromSequence),
               limit,
             }),
@@ -449,11 +448,11 @@ export function useTerminalFlowControl({
     try {
       console.log(`[useTerminalFlowControl] Sending flow control: paused=${paused}, watermark=${watermark || 'N/A'}`);
       pushMessage(
-        create(TerminalDataSchema, {
+        new TerminalData({
           sessionId,
           data: {
             case: "flowControl",
-            value: create(FlowControlSchema, {
+            value: new FlowControl({
               paused,
               watermark: watermark !== undefined ? BigInt(watermark) : undefined,
             }),

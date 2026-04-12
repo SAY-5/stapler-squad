@@ -11,24 +11,11 @@ import (
 	"time"
 )
 
-// InstanceContext is the narrow interface ClaudeController needs from its owning Instance.
-// Using an interface breaks the bidirectional Instance ↔ ClaudeController dependency.
-type InstanceContext interface {
-	GetTitle() string
-	GetPTYReader() (*os.File, error)
-	Preview() (string, error)
-	LastMeaningfulOutputTime() time.Time
-	GetCreatedAt() time.Time
-	SetLastMeaningfulOutput(t time.Time)
-	GetStatus() int
-	WriteToPTY(data []byte) (int, error)
-}
-
 // ClaudeController provides a high-level API for controlling Claude instances.
 // It orchestrates all the underlying components (queue, executor, history, streams).
 type ClaudeController struct {
 	sessionName      string
-	instance         InstanceContext
+	instance         *Instance
 	ptyAccess        *PTYAccess
 	responseStream   *ResponseStream
 	statusDetector   *detection.StatusDetector
@@ -43,12 +30,12 @@ type ClaudeController struct {
 }
 
 // NewClaudeController creates a new controller for the given instance.
-func NewClaudeController(instance InstanceContext) (*ClaudeController, error) {
+func NewClaudeController(instance *Instance) (*ClaudeController, error) {
 	if instance == nil {
 		return nil, fmt.Errorf("instance cannot be nil")
 	}
 
-	sessionName := instance.GetTitle()
+	sessionName := instance.Title
 	if sessionName == "" {
 		return nil, fmt.Errorf("instance title cannot be empty")
 	}
@@ -103,8 +90,8 @@ func (cc *ClaudeController) Start(ctx context.Context) error {
 	//
 	// This restoration happens BEFORE the detector starts analyzing PTY output,
 	// so the first DetectState() call will have accurate historical context.
-	if cc.instance != nil && !cc.instance.LastMeaningfulOutputTime().IsZero() {
-		cc.idleDetector.InitializeFromTimestamp(cc.instance.LastMeaningfulOutputTime())
+	if cc.instance != nil && !cc.instance.LastMeaningfulOutput.IsZero() {
+		cc.idleDetector.InitializeFromTimestamp(cc.instance.LastMeaningfulOutput)
 	}
 
 	// MIGRATION: Handle old sessions without LastMeaningfulOutput timestamp.
@@ -117,13 +104,13 @@ func (cc *ClaudeController) Start(ctx context.Context) error {
 	//
 	// This timestamp will be persisted the next time the session state is saved,
 	// completing the migration.
-	if cc.instance != nil && cc.instance.LastMeaningfulOutputTime().IsZero() {
+	if cc.instance != nil && cc.instance.LastMeaningfulOutput.IsZero() {
 		var migrationTime time.Time
 		var migrationSource string
 
-		if !cc.instance.GetCreatedAt().IsZero() {
+		if !cc.instance.CreatedAt.IsZero() {
 			// Prefer CreatedAt: gives accurate age for persistent sessions
-			migrationTime = cc.instance.GetCreatedAt()
+			migrationTime = cc.instance.CreatedAt
 			migrationSource = "CreatedAt"
 		} else {
 			// Fallback for transient sessions: use current time
@@ -134,7 +121,7 @@ func (cc *ClaudeController) Start(ctx context.Context) error {
 
 		log.InfoLog.Printf("[ClaudeController] Migrating old session '%s': initializing LastMeaningfulOutput from %s (%v)",
 			cc.sessionName, migrationSource, migrationTime)
-		cc.instance.SetLastMeaningfulOutput(migrationTime)
+		cc.instance.LastMeaningfulOutput = migrationTime
 		cc.idleDetector.InitializeFromTimestamp(migrationTime)
 	}
 
@@ -170,13 +157,6 @@ func (cc *ClaudeController) Start(ctx context.Context) error {
 
 	// Set up context for lifecycle management
 	cc.ctx, cc.cancel = context.WithCancel(ctx)
-
-	// Drive idle detector from PTY events so lastActivity reflects actual output time.
-	// This replaces polling-only updates: lastActivity now resets on every PTY read,
-	// giving accurate idle duration even when active patterns persist in old scrollback.
-	cc.responseStream.SetOnOutput(func() {
-		cc.idleDetector.RecordActivity()
-	})
 
 	// Start response stream
 	if err := cc.responseStream.Start(cc.ctx); err != nil {
@@ -548,8 +528,8 @@ func (cc *ClaudeController) GetSessionName() string {
 	return cc.sessionName
 }
 
-// GetInstance returns the InstanceContext backing this controller.
-func (cc *ClaudeController) GetInstance() InstanceContext {
+// GetInstance returns the underlying Instance.
+func (cc *ClaudeController) GetInstance() *Instance {
 	return cc.instance
 }
 

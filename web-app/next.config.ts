@@ -1,7 +1,4 @@
 import type { NextConfig } from "next";
-import { createVanillaExtractPlugin } from "@vanilla-extract/next-plugin";
-
-const withVanillaExtract = createVanillaExtractPlugin();
 
 const isDevelopmentBuild = process.env.NEXT_BUILD_MODE === 'development';
 
@@ -77,4 +74,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withVanillaExtract(nextConfig);
+export default nextConfig;

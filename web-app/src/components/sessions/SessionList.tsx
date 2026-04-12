@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { AppLink } from "@/components/ui/AppLink";
-import { Session, SessionStatus, CheckpointProto } from "@/gen/session/v1/types_pb";
+import { Session, SessionStatus } from "@/gen/session/v1/types_pb";
 import { SessionCard } from "./SessionCard";
 import { BulkActions } from "./BulkActions";
 import { GroupingStrategy, GroupingStrategyLabels, groupSessions, cycleGroupingStrategy } from "@/lib/grouping/strategies";
@@ -13,17 +13,11 @@ interface SessionListProps {
   onSessionClick?: (session: Session) => void;
   onDeleteSession?: (sessionId: string) => Promise<void> | void;
   onPauseSession?: (sessionId: string) => void;
-  onResumeSession?: (session: Session) => void;
-  /** Called for bulk resume to skip the confirmation modal and resume immediately. */
-  onDirectResumeSession?: (session: Session) => void;
+  onResumeSession?: (sessionId: string) => void;
   onDuplicateSession?: (sessionId: string) => void;
   onRenameSession?: (sessionId: string, newTitle: string) => Promise<boolean>;
   onRestartSession?: (sessionId: string) => Promise<boolean>;
   onUpdateTags?: (sessionId: string, tags: string[]) => void;
-  onNewSession?: () => void;
-  onCreateCheckpoint?: (sessionId: string, label: string) => Promise<boolean>;
-  onListCheckpoints?: (sessionId: string) => Promise<CheckpointProto[]>;
-  onForkFromCheckpoint?: (sessionId: string, checkpointId: string, newTitle: string) => Promise<Session | null>;
 }
 
 type SortField = 'lastActivity' | 'name' | 'createdAt' | 'updatedAt';
@@ -73,15 +67,10 @@ export function SessionList({
   onDeleteSession,
   onPauseSession,
   onResumeSession,
-  onDirectResumeSession,
   onDuplicateSession,
   onRenameSession,
   onRestartSession,
   onUpdateTags,
-  onNewSession,
-  onCreateCheckpoint,
-  onListCheckpoints,
-  onForkFromCheckpoint,
 }: SessionListProps) {
   // Initialize state from local storage
   const [searchQuery, setSearchQuery] = useState(() => loadFromStorage(STORAGE_KEYS.SEARCH_QUERY, ""));
@@ -288,18 +277,8 @@ export function SessionList({
   };
 
   const handleResumeSelected = () => {
-    if (!onDirectResumeSession && !onResumeSession) return;
-    // Bulk resume bypasses the confirmation modal to avoid opening N modals
-    selectedSessions.forEach(id => {
-      const session = sessions.find(s => s.id === id);
-      if (session) {
-        if (onDirectResumeSession) {
-          onDirectResumeSession(session);
-        } else {
-          onResumeSession?.(session);
-        }
-      }
-    });
+    if (!onResumeSession) return;
+    selectedSessions.forEach(id => onResumeSession(id));
     setSelectedSessions(new Set());
     setSelectMode(false);
   };
@@ -504,13 +483,10 @@ export function SessionList({
               <p className={styles.emptyHint}>
                 Get started by creating your first AI coding session
               </p>
-              <button
-                className={styles.newSessionButtonLarge}
-                onClick={() => onNewSession?.()}
-              >
+              <AppLink href="/sessions/new" className={styles.newSessionButtonLarge}>
                 <span className={styles.newSessionIcon}>+</span>
                 Create Your First Session
-              </button>
+              </AppLink>
             </div>
           )}
         </div>
@@ -529,14 +505,11 @@ export function SessionList({
                       onClick={() => onSessionClick?.(session)}
                       onDelete={() => onDeleteSession?.(session.id)}
                       onPause={() => onPauseSession?.(session.id)}
-                      onResume={() => onResumeSession?.(session)}
+                      onResume={() => onResumeSession?.(session.id)}
                       onDuplicate={() => onDuplicateSession?.(session.id)}
                       onRename={onRenameSession}
                       onRestart={onRestartSession}
                       onUpdateTags={onUpdateTags}
-                      onCreateCheckpoint={onCreateCheckpoint}
-                      onListCheckpoints={onListCheckpoints}
-                      onForkFromCheckpoint={onForkFromCheckpoint}
                       selectMode={selectMode}
                       isSelected={selectedSessions.has(session.id)}
                       onToggleSelect={() => handleToggleSession(session.id)}

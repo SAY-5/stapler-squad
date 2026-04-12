@@ -99,7 +99,7 @@
 .colTimestamp { width: 130px; }
 .colLevel { width: 80px; }
 .colSource { width: 160px; }
-.colMessage { flex: 1; }
+.colMessage { }
 
 .row {
   border-bottom: 1px solid #111;

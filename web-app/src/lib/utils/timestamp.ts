@@ -1,4 +1,4 @@
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import type { Timestamp } from "@bufbuild/protobuf";
 
 export type DateFilter = "all" | "today" | "week" | "month";
 

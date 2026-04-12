@@ -14,8 +14,6 @@ web/src/gen/
 .proto-gen.stamp
 /web-app/.next
 /web-app/node_modules/
-/web-app/out/
-/server/web/dist/
 /.playwright-mcp
 
 # worktrees
@@ -30,8 +28,3 @@ tests/test-results.json
 # Playwright test artifacts
 assets/demo-recording/.last-run.json
 assets/demo-recording/demo-Demo-Flow-chromium/
-
-bench-*.txt
-benchmark_results.txt
-/web-app/out/
-/server/web/dist/

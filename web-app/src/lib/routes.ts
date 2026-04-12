@@ -4,7 +4,7 @@
 
 export const routes = {
   home: "/",
-  sessionCreate: "/?new=true",
+  sessionCreate: "/sessions/new",
   reviewQueue: "/review-queue",
   rules: "/rules",
   history: "/history",
